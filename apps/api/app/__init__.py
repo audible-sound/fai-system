@@ -1,0 +1,1 @@
+"""FAI FastAPI application package."""

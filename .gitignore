@@ -1,0 +1,34 @@
+# OS
+.DS_Store
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Postgres volume (if bind-mounted locally)
+pgdata/
+
+# Uploaded videos and incident clips
+storage/uploads/*
+storage/clips/*
+!storage/uploads/.gitkeep
+!storage/clips/.gitkeep
+
+# Local model weights (keep the directory)
+!models/.gitkeep

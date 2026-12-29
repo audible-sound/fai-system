@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: fai-postgres
+    environment:
+      POSTGRES_USER: fai
+      POSTGRES_PASSWORD: fai
+      POSTGRES_DB: fai
+    ports:
+      - "5432:5432"
+    volumes:
+      - fai-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fai -d fai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  fai-pgdata:
