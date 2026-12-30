@@ -3,217 +3,266 @@ Inputs: incident dict, assessments {severity, obstruction, fire_smoke}, camera d
 Outputs: {priority, agencies, justification, report}.
 """
 
-from __future__ import annotations
+import json
+from datetime import datetime
 
-from typing import Any
+def assess_priority(detected, severity, level, fire, smoke, overturn, review_flags=()):
+    #Apply the priority hierarchy and preserve any uncertainty flags
+    flags = list(review_flags)
+    if detected is not True:
+        flags.append("Accident not established")
+    if severity not in ("Moderate", "Severe"):
+        flags.append("Severity outside the two-class model")
+    if level not in ("None", "Partial", "Major"):
+        flags.append("Obstruction unavailable")
+    for name, value in (("fire", fire), ("smoke", smoke), ("overturn", overturn)):
+        if type(value) is not bool:
+            flags.append(f"Unknown {name} status")
+
+    priority = None
+    reason = "Manual assessment required"
+    hazard = fire is True or smoke is True
+    if not flags:
+        if severity == "Severe" or hazard:
+            priority = "High"
+            reason = ", ".join(
+                k
+                for k, v in (
+                    ("Severe accident", severity == "Severe"),
+                    ("Fire", fire),
+                    ("Smoke", smoke),
+                )
+                if v
+            )
+        elif level == "Major":
+            priority, reason = "Medium", "Moderate accident with major obstruction"
+        else:
+            priority, reason = "Low", "Moderate accident with no or partial obstruction"
+
+    return priority, reason, flags
 
 
-HIGH_SEVERITY = {"high", "severe"}
-MODERATE_SEVERITY = {"moderate", "medium"}
-LOW_SEVERITY = {"low"}
-MAJOR_OBSTRUCTION = {"major"}
-PARTIAL_OR_NONE = {"none", "partial", ""}
+def recommend_agencies(detected, severity, level, fire, smoke, overturn):
+    #Evaluate each trigger independently and separate conditional suggestions
+    agencies = {}
+    conditional = {}
+    if detected is True:
 
+        def add(agency, why):
+            agencies.setdefault(agency, []).append(why)
 
-def _norm(value: Any) -> str:
-    return str(value or "").strip().lower()
+        add("PDRM", "Secure and investigate the accident scene")
+        if level == "Major":
+            add("PDRM", "Manage major traffic obstruction")
+        if severity == "Severe":
+            add("BOMBA", "Severe accident may require rescue")
+            add("MOH", "Severe accident may involve serious injuries")
+        if overturn is True:
+            for agency in ("PDRM", "BOMBA", "MOH"):
+                add(agency, "Overturned vehicle")
+        if fire is True:
+            add("BOMBA", "Visible fire")
+        if smoke is True:
+            add("BOMBA", "Visible smoke")
+        if level == "Major" and "BOMBA" not in agencies:
+            conditional["BOMBA"] = (
+                "Must assess rescue needs for major obstruction"
+            )
+    recommended = [
+        {"agency": name, "reason": "; ".join(reasons)}
+        for name, reasons in agencies.items()
+    ]
+    pending = [{"agency": name, "reason": reason} for name, reason in conditional.items()]
+    return recommended, pending
 
+def incident_profile(
+    event,
+    obstruction,
+    *,
+    severity,
+    fire,
+    smoke,
+    overturn,
+    confidence=None,
+    review_flags=(),
+):
+    #use None for unknown indicators, False for known negatives
+    scores = confidence or {}
+    vehicles = []
+    for vehicle in event["vehicles"]:
+        label = vehicle.get("label") or vehicle.get("type")
+        if not label:
+            raise ValueError("Expected a vehicle label or type")
+        vehicles.append({**vehicle, "label": label})
+    detected = event["detected"]
+    severity = "Severe" if severity == "High" else severity
+    level = obstruction.get("level")
 
-def _as_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value > 0
-    return _norm(value) in {"true", "yes", "1", "detected"}
+    if isinstance(level, str):
+        level = level.strip().title() or None
+    flags_to_review: list[str] = list(review_flags or ())
+    for key, reason in (
+        ("geometry_review_required", "Verify estimated lane geometry"),
+        ("limited_observation", "Insufficient vehicle observations"),
+        ("low_demand_warning", "Insufficient traffic demand"),
+    ):
+        if obstruction.get(key):
+            flags_to_review.append(reason)
+    if level is None and obstruction.get("justification"):
+        flags_to_review.append(obstruction["justification"])
+    flags_to_review = list(dict.fromkeys(flags_to_review))
 
-
-def _severity_bucket(severity: str) -> str:
-    if severity in HIGH_SEVERITY:
-        return "high"
-    if severity in MODERATE_SEVERITY:
-        return "moderate"
-    if severity in LOW_SEVERITY:
-        return "low"
-    return severity
-
-
-def _priority(
-    severity: str,
-    obstruction: str,
-    fire_or_smoke: bool,
-    uncertain: bool,
-) -> tuple[str, str]:
-    if uncertain:
-        return (
-            "review",
-            "Assessment is uncertain or conflicting, so priority is flagged for human verification.",
-        )
-    if fire_or_smoke:
-        return (
-            "high",
-            "Fire or smoke indicates a potential hazard that requires urgent assessment.",
-        )
-    if severity == "high":
-        return (
-            "high",
-            "High severity indicates a potential serious incident, needing urgent assessment.",
-        )
-    if severity == "moderate" and obstruction in MAJOR_OBSTRUCTION:
-        return (
-            "medium",
-            "Major obstructions require prompt intervention to manage road safety and traffic flow.",
-        )
-    if severity == "moderate" and obstruction in PARTIAL_OR_NONE:
-        return (
-            "low",
-            "Moderate severity shows a significant incident needing timely assistance.",
-        )
-    if severity == "low" and not fire_or_smoke:
-        return (
-            "low",
-            "Low severity with no fire or smoke is treated as a lower-urgency incident pending verification.",
-        )
-    return (
-        "review",
-        "Priority could not be assigned from the available indicators and needs human verification.",
+    priority, reason, flags = assess_priority(
+        detected, severity, level, fire, smoke, overturn, flags_to_review
+    )
+    recommended, conditional = recommend_agencies(
+        detected, severity, level, fire, smoke, overturn
     )
 
+    lanes = obstruction.get("lanes")
+    total = obstruction.get("total_lanes")
+    if total is None and isinstance(lanes, dict) and lanes:
+        total = len(lanes)
+    rule = obstruction.get("rule")
+    justification = obstruction.get("justification")
+    if isinstance(rule, str) and " " in rule and not justification:
+        justification, rule = rule, None
+    traffic = {
+        **obstruction,
+        "level": level,
+        "blocked_lanes": obstruction.get("blocked_lanes"),
+        "total_lanes": total,
+        "lanes": lanes,
+        "queue_length": obstruction.get("queue_length"),
+        "obstruction_ratio": obstruction.get("obstruction_ratio"),
+        "justification": justification,
+        "rule": rule,
+    }
+    profile = {
+        "incident_id": event["incident_id"],
+        "camera_id": event["camera_id"],
+        "location": event["location"],
+        "timestamp": event["timestamp"],
+        "vehicles": {
+            "count": len(vehicles),
+            "types": [v["label"] for v in vehicles],
+            "details": vehicles,
+        },
+        "accident_detection": {
+            "detected": detected,
+            "alert": event.get("alert"),
+            "confidence": scores.get("accident_detection", scores.get("accident")),
+        },
+        "severity": {
+            "level": severity,
+            "confidence": scores.get("severity"),
+            "vehicle_overturn": overturn,
+        },
+        "obstruction": traffic,
+        "fire_smoke": {
+            "fire_detected": fire,
+            "fire_confidence": scores.get("fire"),
+            "smoke_detected": smoke,
+            "smoke_confidence": scores.get("smoke"),
+        },
+        "decision_support": {
+            "priority": priority,
+            "priority_reason": reason,
+            "recommended_agencies": recommended,
+            "conditional_agencies": conditional,
+        },
+        "verification": {
+            "status": "Pending",
+            "verified_by": None,
+            "verified_at": None,
+            "remarks": None,
+            "review_flags": flags,
+        },
+    }
 
-def _agencies(
-    severity: str,
-    obstruction: str,
-    fire: bool,
-    smoke: bool,
-    overturned: bool,
-) -> tuple[list[str], list[str]]:
-    agencies: list[str] = []
-    reasons: list[str] = []
-    fire_or_smoke = fire or smoke
+    alert = event.get("alert")
+    if alert is not None and not alert.get("involvement_confirmed", False):
+        profile["vehicles"]["count"] = None
 
-    pdrm_reasons: list[str] = []
-    if severity in {"low", "moderate", "high"}:
-        pdrm_reasons.append(f"severity is {severity}")
-    if obstruction in MAJOR_OBSTRUCTION:
-        pdrm_reasons.append("traffic obstruction is major")
-    if overturned:
-        pdrm_reasons.append("an overturned vehicle was detected")
-    if pdrm_reasons:
-        agencies.append("PDRM")
-        reasons.append(
-            "PDRM: "
-            + "; ".join(pdrm_reasons)
-            + ". To manage traffic obstruction, secure the accident scene, and support accident investigation."
-        )
+    #reject invalid num values b4 sending response to browser
+    json.dumps(profile, allow_nan=False)
 
-    bomba_reasons: list[str] = []
-    if severity == "high":
-        bomba_reasons.append("severity is high")
-    if obstruction in MAJOR_OBSTRUCTION:
-        bomba_reasons.append("obstruction is major (requires human assessment)")
-    if fire_or_smoke:
-        bomba_reasons.append("fire or smoke was detected")
-    if overturned:
-        bomba_reasons.append("an overturned vehicle was detected")
-    if bomba_reasons:
-        agencies.append("BOMBA")
-        reasons.append(
-            "BOMBA: "
-            + "; ".join(bomba_reasons)
-            + ". To provide fire suppression and rescue assistance."
-        )
-
-    moh_reasons: list[str] = []
-    if severity == "high":
-        moh_reasons.append("severity is high")
-    if overturned:
-        moh_reasons.append("an overturned vehicle was detected")
-    if moh_reasons:
-        agencies.append("MOH")
-        reasons.append(
-            "MOH: "
-            + "; ".join(moh_reasons)
-            + ". To provide medical assessment and assistance for injuries."
-        )
-
-    return agencies, reasons
-
-
-def _report(
-    incident: dict,
-    camera: dict,
-    severity: str,
-    obstruction: str,
-    fire: bool,
-    smoke: bool,
-    overturned: bool,
-    priority: str,
-    agencies: list[str],
-    justification: str,
-) -> str:
-    location = camera.get("location") or incident.get("location") or "unknown"
-    camera_id = camera.get("id") or incident.get("camera_id") or "unknown"
-    vehicle_types = incident.get("vehicle_types") or []
-    types_text = ", ".join(str(item) for item in vehicle_types) if vehicle_types else "unknown"
-    agencies_text = ", ".join(agencies) if agencies else "none"
-    return "\n".join(
-        [
-            "INCIDENT REPORT",
-            f"Camera: {camera_id}",
-            f"Location: {location}",
-            f"Time: {incident.get('timestamp', 'unknown')}",
-            f"Vehicles involved: {incident.get('vehicle_count', 'unknown')} ({types_text})",
-            f"Accident detected: {incident.get('accident_detected', True)}",
-            f"Severity: {severity or 'unknown'}",
-            f"Obstruction: {obstruction or 'unknown'}",
-            f"Fire: {'yes' if fire else 'no'}",
-            f"Smoke: {'yes' if smoke else 'no'}",
-            f"Overturned vehicle: {'yes' if overturned else 'no'}",
-            f"Priority: {priority}",
-            f"Recommended agencies: {agencies_text}",
-            f"Justification: {justification}",
-            "This is a suggestion only. A call taker must confirm, modify, or reject; the system never dispatches.",
-        ]
-    )
-
+    #return report dict for further processing
+    return profile
 
 def decision(incident: dict, assessments: dict, camera: dict) -> dict:
-    """Assign priority, recommend agencies, and fill a fixed report template."""
-    severity_out = assessments.get("severity") or {}
-    obstruction_out = assessments.get("obstruction") or {}
-    fire_out = assessments.get("fire_smoke") or {}
-
-    severity = _severity_bucket(_norm(severity_out.get("severity") or incident.get("severity")))
-    obstruction = _norm(obstruction_out.get("level") or incident.get("obstruction"))
-    fire = _as_bool(fire_out.get("fire") if "fire" in fire_out else incident.get("fire"))
-    smoke = _as_bool(fire_out.get("smoke") if "smoke" in fire_out else incident.get("smoke"))
-    overturned = _as_bool(
-        severity_out.get("overturned") if "overturned" in severity_out else incident.get("overturned")
-    )
-    uncertain = _as_bool(severity_out.get("uncertain"))
-
-    priority, priority_reason = _priority(severity, obstruction, fire or smoke, uncertain)
-    agencies, agency_reasons = _agencies(severity, obstruction, fire, smoke, overturned)
-
-    justification_parts = [priority_reason, *agency_reasons]
-    if uncertain:
-        justification_parts.append("Severity prediction is uncertain and needs human verification.")
-    justification = " ".join(justification_parts)
-
-    report = _report(
-        incident,
-        camera,
-        severity,
-        obstruction,
-        fire,
-        smoke,
-        overturned,
-        priority,
-        agencies,
-        justification,
-    )
-    return {
-        "priority": priority,
-        "agencies": agencies,
-        "justification": justification,
-        "report": report,
+    #fuse the existing module outputs into preliminary advice for the API
+    severity = assessments.get("severity") or {}
+    hazard = assessments.get("fire_smoke") or {}
+    road = dict(assessments.get("obstruction") or {})
+    level = str(severity.get("severity") or "").strip().title()
+    level = {"High": "Severe", "Medium": "Moderate"}.get(level, level or None)
+    vehicle_ids = incident.get("involved_vehicles") or []
+    types = incident.get("vehicle_types") or []
+    count = max(len(vehicle_ids), len(types), incident.get("vehicle_count") or 0)
+    vehicles = [
+        {"id": vehicle_ids[i] if i < len(vehicle_ids) else None,
+         "label": types[i] if i < len(types) else "unknown"}
+        for i in range(count)
+    ]
+    timestamp = incident.get("timestamp")
+    if isinstance(timestamp, datetime):
+        timestamp = timestamp.isoformat()
+    event = {
+        "incident_id": incident.get("incident_id"),
+        "camera_id": camera.get("id") or incident.get("camera_id"),
+        "location": camera.get("location") or incident.get("location"),
+        "timestamp": timestamp, "detected": incident.get("accident_detected"),
+        "vehicles": vehicles, "alert": incident.get("alert"),
     }
+    flags = list(incident.get("review_flags") or [])
+    for out, key, reason in (
+        (severity, "uncertain", "Uncertain severity"),
+        (hazard, "uncertain", "Uncertain fire or smoke assessment"),
+    ):
+        if out.get(key):
+            flags.append(reason)
+    profile = incident_profile(
+        event, road, severity=level, fire=hazard.get("fire"), smoke=hazard.get("smoke"),
+        overturn=severity.get("overturned"), review_flags=flags,
+        confidence={"accident_detection": incident.get("alert_score"),
+                    "severity": severity.get("confidence"),
+                    "fire": hazard.get("fire_confidence"),
+                    "smoke": hazard.get("smoke_confidence")},
+    )
+    profile["fire_smoke"]["confidence"] = hazard.get("confidence")
+    road = profile["obstruction"]
+    json.dumps(profile, allow_nan=False)
+    support = profile["decision_support"]
+    priority = (support["priority"] or "Review").lower()
+    agencies = [v["agency"] for v in support["recommended_agencies"]]
+    reasons = [support["priority_reason"], *profile["verification"]["review_flags"]]
+    for group in ("recommended_agencies", "conditional_agencies"):
+        for item in support[group]:
+            prefix = "Conditional " if group == "conditional_agencies" else ""
+            reasons.append(f"{prefix}{item['agency']} — {item['reason']}")
+    justification = " | ".join(reasons)
+
+    def show(value):
+        return "unknown" if value is None else str(value)
+
+    time_label = "Video offset (s)" if isinstance(timestamp, (int, float)) else "Time"
+    report = "\n".join([
+        "INCIDENT REPORT",
+        f"Camera: {show(event['camera_id'])} · Location: {show(event['location'])}",
+        f"{time_label}: {show(timestamp)}",
+        f"Accident detected: {show(event['detected'])}",
+        f"Vehicles: {show(profile['vehicles']['count'])} · {', '.join(str(v['label']) for v in vehicles)}",
+        f"Severity: {show(level)} · Overturn: {show(severity.get('overturned'))}",
+        f"Obstruction: {show(road.get('level'))} · Queue: {show(road.get('queue_length'))}",
+        f"Blocked lanes: {show(road.get('blocked_lanes'))}",
+        f"Total lanes: {show(road.get('total_lanes'))} · Obstruction ratio: {show(road.get('obstruction_ratio'))}",
+        f"Rule: {show(road.get('rule'))} · Passage: {show(road.get('passage_evidence'))}",
+        f"Evidence: {show(road.get('justification'))}",
+        f"Fire: {show(hazard.get('fire'))} · Smoke: {show(hazard.get('smoke'))}",
+        f"Priority: {priority} · Recommended agencies: {', '.join(agencies) or 'none'}",
+        justification,
+        "Pending human verification. No dispatch has been made.",
+    ])
+    return {"priority": priority, "agencies": agencies, "justification": justification,
+            "report": report, "profile": profile}

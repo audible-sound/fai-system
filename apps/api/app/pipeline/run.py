@@ -1,3 +1,4 @@
+from math import isfinite
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -47,12 +48,30 @@ def run_pipeline(video_id: int) -> None:
         if incident is None:
             continue
 
-        clip = storage.save_clip(video_path, incident["timestamp"])
+        # The detector supplies seconds since the beginning of the video.
+        offset = incident["timestamp"]
+        if (
+            isinstance(offset, bool)
+            or not isinstance(offset, (int, float))
+            or not isfinite(offset)
+            or offset < 0
+        ):
+            raise ValueError(
+                "Expected a finite, non-negative accident time in seconds."
+            )
+        clip = storage.save_clip(video_path, float(offset))
         clip_path = str(clip)
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             severity_future = pool.submit(severity.severity, clip_path, incident)
-            obstruction_future = pool.submit(obstruction.obstruction, tracks, incident, camera)
+            obstruction_future = pool.submit(
+                obstruction.obstruction,
+                tracks,
+                incident,
+                camera,
+                frames=frames,
+                moving_camera=moving_camera,
+            )
             fire_future = pool.submit(fire_smoke.fire_smoke, clip_path)
             assessments = {
                 "severity": severity_future.result(),
@@ -69,14 +88,28 @@ def run_pipeline(video_id: int) -> None:
             "smoke": assessments["fire_smoke"].get("smoke"),
             "overturned": assessments["severity"].get("overturned"),
         }
-        decided = decision.decision({**incident, **summary}, assessments, camera)
+        decided = decision.decision(
+            {
+                **incident,
+                **summary,
+                "alert": alert,
+                "accident_detected": incident.get("accident_detected", True),
+            },
+            assessments,
+            camera,
+        )
+
+        #keep detector candidates separate from confirmed vehicle involvement
+        vehicles = decided["profile"]["vehicles"]
+        vehicles["candidate_count"] = incident.get("vehicle_count")
+        vehicles["involvement_confirmed"] = alert.get("involvement_confirmed") is True
 
         created = db.create_incident(
             {
                 "video_id": video_id,
                 **summary,
                 "timestamp": _incident_timestamp(incident.get("timestamp")),
-                "vehicle_count": incident.get("vehicle_count"),
+                "vehicle_count": vehicles["count"],
                 "vehicle_types": incident.get("vehicle_types"),
                 "accident_detected": incident.get("accident_detected", True),
                 "confidence": {
@@ -85,6 +118,7 @@ def run_pipeline(video_id: int) -> None:
                     "alert": incident.get("alert_score"),
                 },
                 "module_outputs": {
+                    "incident_profile": decided["profile"],
                     "alert": alert,
                     "incident": incident,
                     "severity": assessments["severity"],
