@@ -1,9 +1,3 @@
-"""
-runtime lane measurement n rule-based traffic obstruction assessment
-
-inputs: time ordered, in-memory tracks and optional lane geometry in same pixel coordinates
-"""
-
 from collections import Counter, defaultdict, deque
 from statistics import median
 from math import dist, isfinite

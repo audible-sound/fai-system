@@ -1,8 +1,3 @@
-"""
-Inputs: incident dict, assessments {severity, obstruction, fire_smoke}, camera dict.
-Outputs: {priority, agencies, justification, report}.
-"""
-
 import json
 from datetime import datetime
 
