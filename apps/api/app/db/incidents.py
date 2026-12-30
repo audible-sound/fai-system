@@ -119,6 +119,23 @@ def create_incident(payload: dict[str, Any]) -> dict[str, Any]:
             """,
             _db_values(fields),
         ).fetchone()
+
+        #database generates the incident ID. Complete the initial advice snapshot in this transaction before it can be read by the dashboard
+        outputs = fields["module_outputs"] or {}
+        profile = outputs.get("incident_profile")
+        if profile is not None:
+            outputs = {
+                **outputs,
+                "incident_profile": {
+                    **profile,
+                    "incident_id": row["id"]
+                }
+            }
+            update_incident(
+                conn,
+                row["id"],
+                {"module_outputs": outputs}
+            )
         created = _get_incident(conn, row["id"])
         assert created is not None
         conn.commit()
