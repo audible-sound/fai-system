@@ -47,7 +47,7 @@ def run_pipeline(video_id: int) -> None:
         if incident is None:
             continue
 
-        clip = storage.save_clip(video_path)
+        clip = storage.save_clip(video_path, incident["timestamp"])
         clip_path = str(clip)
 
         with ThreadPoolExecutor(max_workers=3) as pool:
