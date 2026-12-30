@@ -31,4 +31,5 @@ storage/clips/*
 !storage/clips/.gitkeep
 
 # Local model weights (keep the directory)
+models/*
 !models/.gitkeep
