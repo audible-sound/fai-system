@@ -24,19 +24,6 @@ docker-compose.yml  PostgreSQL only
 | Agency rules / report                      | `apps/api/app/modules/decision.py`                         |
 | Dashboard                                  | `apps/web`                                                 |
 
-## Models
-
-The models are trained in [fai-models](https://github.com/audible-sound/fai-models). Git ignores the model files in both repos, so copy these four into `models/` before starting the API:
-
-| File in `fai-models`                           | Name in `models/`          | Used for                       |
-| ---------------------------------------------- | -------------------------- | ------------------------------ |
-| `yolo26n.pt`                                   | `yolo26n.pt`               | Finding and tracking vehicles  |
-| `runs/crash_tune_1/weights/best.pt`            | `crash_detector.pt`        | Crash detector                 |
-| `runs/accident_tuned/accident_classifier.json` | `accident_classifier.json` | Accident classifier            |
-| `runs/accident_tuned/alert_rules.json`         | `alert_rules.json`         | Score limits for the alerts    |
-
-After retraining, copy the new files over the old ones. If the features or settings changed, update the code in `apps/api/app/modules/` too.
-
 ## Run
 
 PostgreSQL (database `fai`, user `fai`, password `fai`, port `5432`):
@@ -59,10 +46,6 @@ For an NVIDIA GPU, install PyTorch with this command before `requirements.txt`. 
 ```bash
 pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
 ```
-
-Open http://localhost:8000/docs to upload an `.mp4` with `POST /videos`, then see the results with `GET /incidents`. All frames of a video stay in memory, so keep uploads short (about 1 GB for 90 seconds).
-
-To use another database, set `DATABASE_URL` before starting the API. The default is `postgresql://fai:fai@localhost:5432/fai`.
 
 Web (`apps/web`):
 

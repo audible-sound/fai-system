@@ -1,11 +1,3 @@
-"""
-Inputs: video_path to an uploaded .mp4.
-Outputs: frames list of {timestamp, image, width, height, moving_camera}.
-
-image is a BGR picture of at most 960 pixels on its longest side.
-width and height are the size of the original video, so boxes can be converted back.
-"""
-
 import cv2
 import numpy as np
 
@@ -31,7 +23,7 @@ def _shrink(image: np.ndarray, size: int) -> np.ndarray:
 
 
 def _still_share(before: np.ndarray, after: np.ndarray) -> float | None:
-    """Return the share of points that stayed in place, or None if there are too few points."""
+    """Find the share of points that stayed in place."""
     points = cv2.goodFeaturesToTrack(before, maxCorners=200, qualityLevel=0.01, minDistance=8)
     if points is None or len(points) < MIN_POINTS:
         return None
@@ -41,7 +33,7 @@ def _still_share(before: np.ndarray, after: np.ndarray) -> float | None:
 
 
 def _is_moving_camera(frames: list[dict]) -> bool:
-    """Give one answer for the whole video, so a single shaky frame does not count."""
+    """Check if the camera is moving by comparing frames."""
     shares = []
     before, last = None, 0.0
     for frame in frames:
@@ -58,7 +50,7 @@ def _is_moving_camera(frames: list[dict]) -> bool:
     return float(np.mean(np.array(shares) < MIN_STILL_SHARE)) >= MIN_MOVING_SHARE
 
 
-def preprocess(video_path: str) -> list[dict]:
+def read_frames(video_path: str) -> list[dict]:
     """Read about 8 frames a second from the video. Raise ValueError if it cannot be read."""
     cap = cv2.VideoCapture(video_path)
     frames: list[dict] = []
@@ -85,7 +77,11 @@ def preprocess(video_path: str) -> list[dict]:
         cap.release()
     if not frames:
         raise ValueError(f"Could not read any frames from {video_path}")
+    return frames
 
+
+def preprocess(video_path: str) -> list[dict]:
+    frames = read_frames(video_path)
     moving_camera = _is_moving_camera(frames)
     for frame in frames:
         frame["moving_camera"] = moving_camera

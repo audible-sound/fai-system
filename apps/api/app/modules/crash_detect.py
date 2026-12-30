@@ -1,17 +1,8 @@
-"""
-Inputs: frames from preprocess and tracks from detect_track.
-Outputs: crash scores list of {track_id, score, timestamp, frame, box}, in time order.
-
-box is the crash box in pixels of the original video.
-A vehicle without a row in a frame has a crash score of 0.
-track_id is None for a crash box that covers no tracked vehicle, used by the backup alert.
-"""
-
 from collections import defaultdict
 
-import torch
 from ultralytics import YOLO
 
+from app.modules.yolo import box_pixels, device as yolo_device, predict_boxes
 from app.storage import REPO_ROOT
 
 MODEL_PATH = REPO_ROOT / "models" / "crash_detector.pt"
@@ -32,7 +23,7 @@ def share_inside(box: list[float], crash_box: list[float]) -> float:
 
 def crash_detect(frames: list[dict], tracks: list[dict]) -> list[dict]:
     """Find crash boxes in every frame and give their scores to the vehicles they cover."""
-    device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    device = yolo_device()
     model = YOLO(MODEL_PATH)
     vehicles = defaultdict(list)
     for track in tracks:
@@ -40,15 +31,15 @@ def crash_detect(frames: list[dict], tracks: list[dict]) -> list[dict]:
 
     scores: list[dict] = []
     for index, frame in enumerate(frames):
-        found = model.predict(
-            frame["image"], imgsz=IMAGE_SIZE, conf=MIN_CONFIDENCE, device=device, verbose=False
-        )[0].boxes.cpu().numpy()
+        found = predict_boxes(
+            model, frame["image"], imgsz=IMAGE_SIZE, conf=MIN_CONFIDENCE, device=device
+        )
         width, height = frame["width"], frame["height"]
 
         # Keep the highest score for each vehicle, and for the boxes without a vehicle (None)
         best: dict[int | None, dict] = {}
-        for confidence, (x1, y1, x2, y2) in zip(found.conf.tolist(), found.xyxyn.tolist()):
-            crash_box = [x1 * width, y1 * height, x2 * width, y2 * height]
+        for confidence, xyxyn in zip(found.conf.tolist(), found.xyxyn.tolist()):
+            crash_box = box_pixels(xyxyn, width, height)
             covered = [
                 vehicle["id"]
                 for vehicle in vehicles[index]
