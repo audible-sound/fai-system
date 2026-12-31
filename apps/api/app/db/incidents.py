@@ -42,10 +42,25 @@ def _incident_select() -> str:
             i.agencies,
             i.justification,
             i.report,
-            i.verification_status
+            i.verification_status,
+            v.notes AS note
         FROM incidents i
         LEFT JOIN cameras c ON c.id = i.camera_id
+        LEFT JOIN LATERAL (
+            SELECT notes FROM verifications WHERE incident_id = i.id ORDER BY id DESC LIMIT 1
+        ) v ON TRUE
     """
+
+
+def _with_ai_values(row: dict[str, Any]) -> dict[str, Any]:
+    """Add the AI's own priority and agencies, which a review never changes."""
+    profile = (row["module_outputs"] or {}).get("incident_profile")
+    support = profile["decision_support"] if profile else None  # older incidents have no profile
+    return {
+        **row,
+        "ai_priority": (support["priority"] or "review").lower() if support else None,
+        "ai_agencies": [item["agency"] for item in support["recommended_agencies"]] if support else None,
+    }
 
 
 def _get_incident(conn: psycopg.Connection, incident_id: int) -> dict[str, Any] | None:
@@ -53,7 +68,7 @@ def _get_incident(conn: psycopg.Connection, incident_id: int) -> dict[str, Any] 
         _incident_select() + " WHERE i.id = %s",
         (incident_id,),
     ).fetchone()
-    return dict(row) if row else None
+    return _with_ai_values(row) if row else None
 
 
 def update_incident(conn: psycopg.Connection, incident_id: int, fields: dict[str, Any]) -> bool:
@@ -76,7 +91,7 @@ def update_incident(conn: psycopg.Connection, incident_id: int, fields: dict[str
 def list_incidents() -> list[dict[str, Any]]:
     with get_conn() as conn:
         rows = conn.execute(_incident_select() + " ORDER BY i.id DESC").fetchall()
-    return [dict(row) for row in rows]
+    return [_with_ai_values(row) for row in rows]
 
 
 def get_incident(incident_id: int) -> dict[str, Any] | None:

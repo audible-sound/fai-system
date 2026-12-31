@@ -31,6 +31,7 @@ def run_pipeline(video_id: int) -> None:
         return
 
     db.set_video_status(video_id, "processing")
+    db.set_video_stage(video_id, "preparing")
     camera = db.get_camera(video["camera_id"]) or {"id": video["camera_id"]}
     video_path = storage.resolve_stored_path(video["path"])
 
@@ -38,10 +39,13 @@ def run_pipeline(video_id: int) -> None:
     moving_camera = any(bool(frame.get("moving_camera")) for frame in frames)
     db.set_video_status(video_id, "processing", moving_camera=moving_camera)
 
+    db.set_video_stage(video_id, "tracking")
     tracks = detect_track.detect_track(frames)
+    db.set_video_stage(video_id, "checking")
     crash_scores = crash_detect.crash_detect(frames, tracks)
     alerts = accident.accident(tracks, crash_scores)
 
+    db.set_video_stage(video_id, "assessing")
     open_incidents: list[dict] = []
     for alert in alerts:
         incident = accident.reason(alert, open_incidents)
@@ -59,7 +63,7 @@ def run_pipeline(video_id: int) -> None:
             raise ValueError(
                 "Expected a finite, non-negative accident time in seconds."
             )
-        clip = storage.save_clip(video_path, float(offset))
+        clip, clip_start = storage.save_clip(video_path, float(offset))
         clip_path = str(clip)
 
         with ThreadPoolExecutor(max_workers=3) as pool:
@@ -121,6 +125,7 @@ def run_pipeline(video_id: int) -> None:
                     "incident_profile": decided["profile"],
                     "alert": alert,
                     "incident": incident,
+                    "clip_start": clip_start,
                     "severity": assessments["severity"],
                     "obstruction": assessments["obstruction"],
                     "fire_smoke": assessments["fire_smoke"],
@@ -135,4 +140,5 @@ def run_pipeline(video_id: int) -> None:
         )
         open_incidents.append(created)
 
+    db.set_video_stage(video_id, "done")
     db.set_video_status(video_id, "completed", moving_camera=moving_camera)
