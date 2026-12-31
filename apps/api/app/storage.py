@@ -55,12 +55,13 @@ def _video_seconds(source: Path) -> float:
     return frames / fps if fps > 0 else 0.0
 
 
-def save_clip(source: Path, timestamp: float) -> Path:
+def save_clip(source: Path, timestamp: float) -> tuple[Path, float]:
     """Cut the 10 seconds around the crash and save them under storage/clips.
 
     timestamp is the crash time in seconds from the start of the video.
     Near the start or end of the video the clip moves, so it still has 10 seconds.
     A shorter video is kept whole.
+    Return the clip and the second of the video where it starts.
     """
     ensure_dirs()
     dest = CLIP_DIR / f"{uuid4().hex}.mp4"
@@ -80,7 +81,7 @@ def save_clip(source: Path, timestamp: float) -> Path:
     if result.returncode != 0:
         dest.unlink(missing_ok=True)
         raise RuntimeError(f"Could not cut a clip from {source}: {result.stderr.strip()}")
-    return dest
+    return dest, start
 
 
 def as_stored_path(path: Path) -> str:

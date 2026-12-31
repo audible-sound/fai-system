@@ -1,0 +1,28 @@
+{
+  "detector": "crash_tune_1",
+  "features": [
+    "speed",
+    "deceleration",
+    "heading_change",
+    "stopped_time",
+    "overlap",
+    "nearest_distance",
+    "closing_speed",
+    "relative_speed",
+    "density",
+    "shape_change",
+    "crash_score",
+    "type_id",
+    "box_size",
+    "confidence",
+    "track_age"
+  ],
+  "vehicle_alert": {
+    "threshold": 0.9,
+    "hold_seconds": 0.0
+  },
+  "backup_alert": {
+    "threshold": 0.35,
+    "hold_seconds": 0.0
+  }
+}

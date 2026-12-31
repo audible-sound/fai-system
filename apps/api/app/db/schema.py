@@ -2,6 +2,14 @@ from __future__ import annotations
 
 from app.db.connection import get_conn
 
+# Demo cameras shown on the dashboard. Change the locations here
+CAMERAS = [
+    ("CAM-001", "Federal Highway, KM 12"),
+    ("CAM-002", "Jalan Ampang junction"),
+    ("CAM-003", "Cheras Highway, KM 9"),
+    ("CAM-004", "Jalan Balakong flyover"),
+]
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS cameras (
     id TEXT PRIMARY KEY,
@@ -49,17 +57,22 @@ CREATE TABLE IF NOT EXISTS verifications (
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- The last pipeline step that started. NULL for videos uploaded before this column was added
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS stage TEXT;
 """
 
 
 def init_db() -> None:
     with get_conn() as conn:
         conn.execute(SCHEMA_SQL)
-        conn.execute(
-            """
-            INSERT INTO cameras (id, name, location)
-            VALUES ('CAM-001', 'Default camera', NULL)
-            ON CONFLICT (id) DO NOTHING
-            """
-        )
+        for camera_id, location in CAMERAS:
+            conn.execute(
+                """
+                INSERT INTO cameras (id, name, location)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET location = EXCLUDED.location
+                """,
+                (camera_id, camera_id, location),
+            )
         conn.commit()

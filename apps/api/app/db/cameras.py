@@ -31,6 +31,15 @@ def ensure_camera(camera_id: str) -> dict[str, Any]:
     return camera
 
 
+def list_cameras() -> list[dict[str, Any]]:
+    """Return the cameras with a known location, which leaves out test cameras."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, location FROM cameras WHERE location IS NOT NULL ORDER BY id"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def get_camera(camera_id: str) -> dict[str, Any] | None:
     with get_conn() as conn:
         return _fetch_camera(conn, camera_id)

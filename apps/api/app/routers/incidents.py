@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 
-from app import db
+from app import db, storage
 from app.schemas import IncidentOut
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
@@ -17,3 +18,17 @@ def get_incident(incident_id: int) -> IncidentOut:
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     return IncidentOut(**incident)
+
+
+@router.get("/{incident_id}/clip", response_class=FileResponse)
+def get_clip(incident_id: int) -> FileResponse:
+    incident = db.get_incident(incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if not incident["clip_path"]:
+        raise HTTPException(status_code=404, detail="Clip not found")
+    clip = storage.resolve_stored_path(incident["clip_path"])
+    if not clip.is_file():
+        raise HTTPException(status_code=404, detail="Clip not found")
+    # Without no-cache, the browser can show an old clip after the database is reset
+    return FileResponse(clip, media_type="video/mp4", headers={"Cache-Control": "no-cache"})
