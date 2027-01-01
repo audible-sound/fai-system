@@ -31,7 +31,9 @@ export function capitalise(text: string | null) {
 }
 
 export function severityText(incident: Incident) {
-  return incident.module_outputs.severity.uncertain ? "Uncertain" : capitalise(incident.severity);
+  if (!incident.severity) return "Uncertain";
+  const level = capitalise(incident.severity);
+  return incident.module_outputs.severity.uncertain ? `${level} (uncertain)` : level;
 }
 
 export function formatDate(timestamp: string) {

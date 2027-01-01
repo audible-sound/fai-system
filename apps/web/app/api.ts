@@ -27,7 +27,6 @@ export type Incident = {
   obstruction: string | null;
   fire: boolean | null; // null when the AI is not sure
   smoke: boolean | null;
-  overturned: boolean | null;
   confidence: { alert: number };
   module_outputs: {
     incident: { timestamp: number; accident_box: number[] }; // seconds and pixels in the video

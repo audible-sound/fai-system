@@ -25,7 +25,6 @@ export default function Report({ incident, draft, onChange }: Props) {
     { name: "Obstruction", value: capitalise(incident.obstruction) },
     { name: "Fire", value: yesNo(incident.fire) },
     { name: "Smoke", value: yesNo(incident.smoke) },
-    { name: "Overturned", value: yesNo(incident.overturned) },
   ];
 
   function toggleAgency(name: string) {
@@ -53,10 +52,6 @@ export default function Report({ incident, draft, onChange }: Props) {
               </div>
             ))}
           </dl>
-          {/* Remove this note when the severity module is added */}
-          <p className="mt-2 text-sm text-muted">
-            Severity and overturned are placeholder values, so the priority and agencies may be wrong.
-          </p>
         </div>
       </div>
 
