@@ -67,7 +67,7 @@ def run_pipeline(video_id: int) -> None:
         clip_path = str(clip)
 
         with ThreadPoolExecutor(max_workers=3) as pool:
-            severity_future = pool.submit(severity.severity, clip_path, incident)
+            severity_future = pool.submit(severity.severity, clip_path, incident, clip_start)
             obstruction_future = pool.submit(
                 obstruction.obstruction,
                 tracks,
@@ -90,7 +90,6 @@ def run_pipeline(video_id: int) -> None:
             "obstruction": assessments["obstruction"].get("level"),
             "fire": assessments["fire_smoke"].get("fire"),
             "smoke": assessments["fire_smoke"].get("smoke"),
-            "overturned": assessments["severity"].get("overturned"),
         }
         decided = decision.decision(
             {

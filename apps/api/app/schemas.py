@@ -34,7 +34,6 @@ class IncidentOut(BaseModel):
     obstruction: str | None = None
     fire: bool | None = None
     smoke: bool | None = None
-    overturned: bool | None = None
     confidence: dict[str, Any] | None = None
     module_outputs: dict[str, Any] | None = None
     clip_path: str | None = None

@@ -75,6 +75,5 @@ Good to know:
 
 - Keep videos short. All frames stay in memory, about 1 GB for 90 seconds.
 - Use videos from a fixed camera. If the camera moves, the page warns that the results may be wrong.
-- Severity and overturned are placeholder values until that module is added, so the priority and agencies may be wrong. Then remove the note in `apps/web/app/Report.tsx`.
 - Alerts less than 5 seconds apart count as one incident. A second crash that starts while the first one still raises alerts is not shown separately.
 - The cameras are demo cameras. To change them, edit `CAMERAS` in `apps/api/app/db/schema.py` and restart the API.

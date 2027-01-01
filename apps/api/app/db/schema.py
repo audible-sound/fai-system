@@ -39,7 +39,6 @@ CREATE TABLE IF NOT EXISTS incidents (
     obstruction TEXT,
     fire BOOLEAN,
     smoke BOOLEAN,
-    overturned BOOLEAN,
     confidence JSONB,
     module_outputs JSONB,
     clip_path TEXT,
