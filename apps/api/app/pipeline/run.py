@@ -102,17 +102,12 @@ def run_pipeline(video_id: int) -> None:
             camera,
         )
 
-        #keep detector candidates separate from confirmed vehicle involvement
-        vehicles = decided["profile"]["vehicles"]
-        vehicles["candidate_count"] = incident.get("vehicle_count")
-        vehicles["involvement_confirmed"] = alert.get("involvement_confirmed") is True
-
         created = db.create_incident(
             {
                 "video_id": video_id,
                 **summary,
                 "timestamp": _incident_timestamp(incident.get("timestamp")),
-                "vehicle_count": vehicles["count"],
+                "vehicle_count": decided["profile"]["vehicles"]["count"],
                 "vehicle_types": incident.get("vehicle_types"),
                 "accident_detected": incident.get("accident_detected", True),
                 "confidence": {
