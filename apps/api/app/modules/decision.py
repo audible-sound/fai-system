@@ -1,38 +1,74 @@
 import json
 from datetime import datetime
 
-def assess_priority(detected, severity, level, fire, smoke, review_flags=()):
-    #Apply the priority hierarchy and preserve any uncertainty flags
-    flags = list(review_flags)
+def assess_priority(
+    detected,
+    severity,
+    level,
+    fire,
+    smoke,
+    review_flags=(),
+    *,
+    severity_uncertain=False,
+):
+    #preserve assessment uncertainties for dispatcher verification
+    flags: list[str] = list(review_flags or ())
+
     if detected is not True:
         flags.append("Accident not established")
+
     if severity not in ("Moderate", "Severe"):
         flags.append("Severity outside the two-class model")
+
+    if severity_uncertain:
+        flags.append("Uncertain severity")
+
     if level not in ("None", "Partial", "Major"):
         flags.append("Obstruction unavailable")
+
     for name, value in (("fire", fire), ("smoke", smoke)):
         if type(value) is not bool:
             flags.append(f"Unknown {name} status")
 
+    #remove duplicate review flags
+    flags = list(dict.fromkeys(flags))
+
     priority = None
     reason = "Manual assessment required"
-    hazard = fire is True or smoke is True
-    if not flags:
-        if severity == "Severe" or hazard:
-            priority = "High"
-            reason = ", ".join(
-                k
-                for k, v in (
-                    ("Severe accident", severity == "Severe"),
-                    ("Fire", fire),
-                    ("Smoke", smoke),
-                )
-                if v
-            )
-        elif level == "Major":
-            priority, reason = "Medium", "Moderate accident with major obstruction"
+
+    #an accident must first be established
+    if detected is not True:
+        return priority, reason, flags
+
+    #evaluate independently supported critical indicators
+    critical = []
+
+    if (
+        severity == "Severe"
+        and not severity_uncertain
+        and "Uncertain severity" not in flags
+    ):
+        critical.append("Severe accident")
+
+    if fire is True:
+        critical.append("Fire")
+
+    if smoke is True:
+        critical.append("Smoke")
+
+    #critical evidence can support preliminary High priority even when other assessment results require verification
+    if critical:
+        priority = "High"
+        reason = ", ".join(critical)
+
+    #lower priorities require complete assessment evidence
+    elif not flags:
+        if level == "Major":
+            priority = "Medium"
+            reason = "Moderate accident with major obstruction"
         else:
-            priority, reason = "Low", "Moderate accident with no or partial obstruction"
+            priority = "Low"
+            reason = "Moderate accident with no or partial obstruction"
 
     return priority, reason, flags
 
@@ -76,6 +112,7 @@ def incident_profile(
     smoke,
     confidence=None,
     review_flags=(),
+    severity_uncertain=False,
 ):
     #use None for unknown indicators, False for known negatives
     scores = confidence or {}
@@ -104,7 +141,7 @@ def incident_profile(
     flags_to_review = list(dict.fromkeys(flags_to_review))
 
     priority, reason, flags = assess_priority(
-        detected, severity, level, fire, smoke, flags_to_review
+        detected, severity, level, fire, smoke, flags_to_review, severity_uncertain=severity_uncertain,
     )
     recommended, conditional = recommend_agencies(
         detected, severity, level, fire, smoke
@@ -135,7 +172,7 @@ def incident_profile(
         "location": event["location"],
         "timestamp": event["timestamp"],
         "vehicles": {
-            "count": len(vehicles),
+            "count": len(vehicles) if vehicles else None,
             "types": [v["label"] for v in vehicles],
             "details": vehicles,
         },
@@ -169,10 +206,6 @@ def incident_profile(
             "review_flags": flags,
         },
     }
-
-    alert = event.get("alert")
-    if alert is not None and not alert.get("involvement_confirmed", False):
-        profile["vehicles"]["count"] = None
 
     #reject invalid num values b4 sending response to browser
     json.dumps(profile, allow_nan=False)
@@ -213,12 +246,19 @@ def decision(incident: dict, assessments: dict, camera: dict) -> dict:
         if out.get(key):
             flags.append(reason)
     profile = incident_profile(
-        event, road, severity=level, fire=hazard.get("fire"), smoke=hazard.get("smoke"),
+        event,
+        road,
+        severity=level,
+        fire=hazard.get("fire"),
+        smoke=hazard.get("smoke"),
         review_flags=flags,
-        confidence={"accident_detection": incident.get("alert_score"),
-                    "severity": severity.get("confidence"),
-                    "fire": hazard.get("fire_confidence"),
-                    "smoke": hazard.get("smoke_confidence")},
+        severity_uncertain=severity.get("uncertain", True) is not False,
+        confidence={
+            "accident_detection": incident.get("alert_score"),
+            "severity": severity.get("confidence"),
+            "fire": hazard.get("fire_confidence"),
+            "smoke": hazard.get("smoke_confidence"),
+        },
     )
     profile["fire_smoke"]["confidence"] = hazard.get("confidence")
     road = profile["obstruction"]
@@ -242,7 +282,7 @@ def decision(incident: dict, assessments: dict, camera: dict) -> dict:
         f"Camera: {show(event['camera_id'])} · Location: {show(event['location'])}",
         f"{time_label}: {show(timestamp)}",
         f"Accident detected: {show(event['detected'])}",
-        f"Vehicles: {show(profile['vehicles']['count'])} · {', '.join(str(v['label']) for v in vehicles)}",
+        f"Estimated vehicles involved: {show(profile['vehicles']['count'])} · {', '.join(str(v['label']) for v in vehicles)}",
         f"Severity: {show(level)}",
         f"Obstruction: {show(road.get('level'))} · Queue: {show(road.get('queue_length'))}",
         f"Blocked lanes: {show(road.get('blocked_lanes'))}",

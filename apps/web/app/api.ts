@@ -16,6 +16,14 @@ export type Video = {
 
 export type Priority = "high" | "medium" | "low" | "review"; // review: the AI could not decide
 
+export type AgencyReason = { agency: string; reason: string };
+type RoadEvidence = {
+  justification?: string;
+  geometry_reason?: string;
+  passage_evidence?: string;
+  evidence?: Record<string, string[] | number | number[]>;
+};
+
 export type Incident = {
   id: number;
   video_id: number;
@@ -30,11 +38,23 @@ export type Incident = {
   confidence: { alert: number };
   module_outputs: {
     incident: { timestamp: number; accident_box: number[] }; // seconds and pixels in the video
-    severity: { uncertain: boolean };
+    alert?: { track_id: number | null; class: string | null };
+    severity: { uncertain: boolean; reason?: string; confidence?: number | null };
+    obstruction?: RoadEvidence;
+    fire_smoke?: {
+      boxes?: { class: string; timestamp: number }[];
+      fire_confidence?: number;
+      smoke_confidence?: number;
+    };
     // Missing in older incidents
     clip_start?: number;
     incident_profile?: {
-      decision_support: { priority_reason: string };
+      obstruction?: RoadEvidence;
+      decision_support: {
+        priority_reason: string;
+        recommended_agencies?: AgencyReason[];
+        conditional_agencies?: AgencyReason[];
+      };
       verification: { review_flags: string[] };
     };
   };
