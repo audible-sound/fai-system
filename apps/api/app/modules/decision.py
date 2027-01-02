@@ -1,12 +1,7 @@
-"""
-Inputs: incident dict, assessments {severity, obstruction, fire_smoke}, camera dict.
-Outputs: {priority, agencies, justification, report}.
-"""
-
 import json
 from datetime import datetime
 
-def assess_priority(detected, severity, level, fire, smoke, overturn, review_flags=()):
+def assess_priority(detected, severity, level, fire, smoke, review_flags=()):
     #Apply the priority hierarchy and preserve any uncertainty flags
     flags = list(review_flags)
     if detected is not True:
@@ -15,7 +10,7 @@ def assess_priority(detected, severity, level, fire, smoke, overturn, review_fla
         flags.append("Severity outside the two-class model")
     if level not in ("None", "Partial", "Major"):
         flags.append("Obstruction unavailable")
-    for name, value in (("fire", fire), ("smoke", smoke), ("overturn", overturn)):
+    for name, value in (("fire", fire), ("smoke", smoke)):
         if type(value) is not bool:
             flags.append(f"Unknown {name} status")
 
@@ -42,7 +37,7 @@ def assess_priority(detected, severity, level, fire, smoke, overturn, review_fla
     return priority, reason, flags
 
 
-def recommend_agencies(detected, severity, level, fire, smoke, overturn):
+def recommend_agencies(detected, severity, level, fire, smoke):
     #Evaluate each trigger independently and separate conditional suggestions
     agencies = {}
     conditional = {}
@@ -57,9 +52,6 @@ def recommend_agencies(detected, severity, level, fire, smoke, overturn):
         if severity == "Severe":
             add("BOMBA", "Severe accident may require rescue")
             add("MOH", "Severe accident may involve serious injuries")
-        if overturn is True:
-            for agency in ("PDRM", "BOMBA", "MOH"):
-                add(agency, "Overturned vehicle")
         if fire is True:
             add("BOMBA", "Visible fire")
         if smoke is True:
@@ -82,7 +74,6 @@ def incident_profile(
     severity,
     fire,
     smoke,
-    overturn,
     confidence=None,
     review_flags=(),
 ):
@@ -113,10 +104,10 @@ def incident_profile(
     flags_to_review = list(dict.fromkeys(flags_to_review))
 
     priority, reason, flags = assess_priority(
-        detected, severity, level, fire, smoke, overturn, flags_to_review
+        detected, severity, level, fire, smoke, flags_to_review
     )
     recommended, conditional = recommend_agencies(
-        detected, severity, level, fire, smoke, overturn
+        detected, severity, level, fire, smoke
     )
 
     lanes = obstruction.get("lanes")
@@ -156,7 +147,6 @@ def incident_profile(
         "severity": {
             "level": severity,
             "confidence": scores.get("severity"),
-            "vehicle_overturn": overturn,
         },
         "obstruction": traffic,
         "fire_smoke": {
@@ -224,7 +214,7 @@ def decision(incident: dict, assessments: dict, camera: dict) -> dict:
             flags.append(reason)
     profile = incident_profile(
         event, road, severity=level, fire=hazard.get("fire"), smoke=hazard.get("smoke"),
-        overturn=severity.get("overturned"), review_flags=flags,
+        review_flags=flags,
         confidence={"accident_detection": incident.get("alert_score"),
                     "severity": severity.get("confidence"),
                     "fire": hazard.get("fire_confidence"),
@@ -253,7 +243,7 @@ def decision(incident: dict, assessments: dict, camera: dict) -> dict:
         f"{time_label}: {show(timestamp)}",
         f"Accident detected: {show(event['detected'])}",
         f"Vehicles: {show(profile['vehicles']['count'])} · {', '.join(str(v['label']) for v in vehicles)}",
-        f"Severity: {show(level)} · Overturn: {show(severity.get('overturned'))}",
+        f"Severity: {show(level)}",
         f"Obstruction: {show(road.get('level'))} · Queue: {show(road.get('queue_length'))}",
         f"Blocked lanes: {show(road.get('blocked_lanes'))}",
         f"Total lanes: {show(road.get('total_lanes'))} · Obstruction ratio: {show(road.get('obstruction_ratio'))}",

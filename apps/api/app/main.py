@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db, storage
-from app.routers import incidents, verify, videos
+from app.routers import cameras, incidents, verify, videos
 from app.schemas import HealthOut
 
 
@@ -25,6 +25,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(cameras.router)
 app.include_router(videos.router)
 app.include_router(incidents.router)
 app.include_router(verify.router)

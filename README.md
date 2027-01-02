@@ -5,7 +5,7 @@
 ```
 apps/web/           Next.js app
 apps/api/           FastAPI backend
-models/             local model files, not in Git
+models/             trained model files
 storage/uploads/    uploaded .mp4 files
 storage/clips/      10-second incident clips
 docker-compose.yml  PostgreSQL only
@@ -24,20 +24,9 @@ docker-compose.yml  PostgreSQL only
 | Agency rules / report                      | `apps/api/app/modules/decision.py`                         |
 | Dashboard                                  | `apps/web`                                                 |
 
-## Models
-
-The models are trained in [fai-models](https://github.com/audible-sound/fai-models). Git ignores the model files in both repos, so copy these four into `models/` before starting the API:
-
-| File in `fai-models`                           | Name in `models/`          | Used for                       |
-| ---------------------------------------------- | -------------------------- | ------------------------------ |
-| `yolo26n.pt`                                   | `yolo26n.pt`               | Finding and tracking vehicles  |
-| `runs/crash_tune_1/weights/best.pt`            | `crash_detector.pt`        | Crash detector                 |
-| `runs/accident_tuned/accident_classifier.json` | `accident_classifier.json` | Accident classifier            |
-| `runs/accident_tuned/alert_rules.json`         | `alert_rules.json`         | Score limits for the alerts    |
-
-After retraining, copy the new files over the old ones. If the features or settings changed, update the code in `apps/api/app/modules/` too.
-
 ## Run
+
+You need Docker Desktop, Python 3.12 and Node.js 22. Start the three parts in this order, with the API and the web app in separate terminals.
 
 PostgreSQL (database `fai`, user `fai`, password `fai`, port `5432`):
 
@@ -60,12 +49,31 @@ For an NVIDIA GPU, install PyTorch with this command before `requirements.txt`. 
 pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
 ```
 
-Open http://localhost:8000/docs to upload an `.mp4` with `POST /videos`, then see the results with `GET /incidents`. All frames of a video stay in memory, so keep uploads short (about 1 GB for 90 seconds).
-
-To use another database, set `DATABASE_URL` before starting the API. The default is `postgresql://fai:fai@localhost:5432/fai`.
+The API runs on http://localhost:8000, and http://localhost:8000/docs lists all its endpoints. After pulling new code, run the `pip install` command again and restart the API, which also updates the database.
 
 Web (`apps/web`):
 
 ```bash
+npm install
 npm run dev
 ```
+
+Open http://localhost:3000. If the API runs on another address, set `NEXT_PUBLIC_API_URL` before `npm run dev`.
+
+## Use the dashboard
+
+1. Click **Upload video**, choose a camera and an `.mp4` file, then click **Upload**.
+2. The video page shows each step while the video is processed. The report appears when all steps are finished.
+3. Watch the clip and check what the AI found. If the video has several incidents, each one has its own tab.
+4. Decide. The note is optional:
+   - **Confirm accident**: the priority and agencies are right. If the AI shows "Needs review", choose a priority first.
+   - **Confirm with changes**: you changed the AI's priority or agencies. It is saved as Modified.
+   - **Reject as false alarm**: there was no accident. The AI's priority and agencies are put back.
+5. To correct a decision later, open the incident and click **Change decision**.
+
+Good to know:
+
+- Keep videos short. All frames stay in memory, about 1 GB for 90 seconds.
+- Use videos from a fixed camera. If the camera moves, the page warns that the results may be wrong.
+- Alerts less than 5 seconds apart count as one incident. A second crash that starts while the first one still raises alerts is not shown separately.
+- The cameras are demo cameras. To change them, edit `CAMERAS` in `apps/api/app/db/schema.py` and restart the API.

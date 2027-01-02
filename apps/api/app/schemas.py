@@ -4,11 +4,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class CameraOut(BaseModel):
+    id: str
+    location: str
+
+
 class VideoOut(BaseModel):
     id: int
     camera_id: str
+    location: str | None = None
     path: str
     status: str
+    stage: str | None = None
     moving_camera: bool = False
 
 
@@ -27,7 +34,6 @@ class IncidentOut(BaseModel):
     obstruction: str | None = None
     fire: bool | None = None
     smoke: bool | None = None
-    overturned: bool | None = None
     confidence: dict[str, Any] | None = None
     module_outputs: dict[str, Any] | None = None
     clip_path: str | None = None
@@ -36,6 +42,9 @@ class IncidentOut(BaseModel):
     justification: str | None = None
     report: str | None = None
     verification_status: str = "pending"
+    note: str | None = None
+    ai_priority: str | None = None
+    ai_agencies: list[str] | None = None
 
 
 class VerifyIn(BaseModel):

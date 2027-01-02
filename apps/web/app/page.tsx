@@ -1,7 +1,5 @@
+import Dashboard from "./Dashboard";
+
 export default function Home() {
-  return (
-    <main className="flex flex-1 items-center justify-center p-8">
-      <p>FAI System — dashboard coming later.</p>
-    </main>
-  );
+  return <Dashboard />;
 }

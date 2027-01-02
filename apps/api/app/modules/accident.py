@@ -22,8 +22,8 @@ VEHICLES = ["car", "motorcycle", "bus", "truck"]
 TYPE_ID = {"person": 0, "bicycle": 1, "car": 2, "motorcycle": 3, "bus": 5, "truck": 7}
 
 # Later alerts are the aftermath of an earlier incident if they are close to it
-SAME_EVENT = 5.0  # seconds, anywhere in the picture
-SAME_PLACE = 30.0  # seconds, if the boxes touch
+SAME_EVENT = 5.0  # seconds since the last alert of the incident, anywhere in the picture
+SAME_PLACE = 30.0  # seconds since its first alert, if the boxes touch
 
 
 # The two feature functions are copied from accident_classifier.ipynb in fai-models.
@@ -188,8 +188,11 @@ def reason(alert: dict, open_incidents: list[dict] | None = None) -> dict | None
     """
     for saved in open_incidents or []:
         earlier = saved["module_outputs"]["incident"]
-        passed = alert["timestamp"] - earlier["timestamp"]
-        if passed < SAME_EVENT or (passed < SAME_PLACE and _touches(alert["box"], earlier["accident_box"])):
+        since_first = alert["timestamp"] - earlier["timestamp"]
+        since_last = alert["timestamp"] - earlier.get("last_alert", earlier["timestamp"])
+        same_place = since_first < SAME_PLACE and _touches(alert["box"], earlier["accident_box"])
+        if since_last < SAME_EVENT or same_place:
+            earlier["last_alert"] = alert["timestamp"]
             return None
 
     vehicles = alert["vehicles"]
